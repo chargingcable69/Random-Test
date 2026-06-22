@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Subway Runner 3D</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            overflow: hidden;
+            font-family: 'Arial', sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        }
+        
+        #game-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+        }
+        
+        #ui-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            padding: 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            pointer-events: none;
+            z-index: 100;
+        }
+        
+        .stat-box {
+            background: rgba(0, 0, 0, 0.7);
+            color: white;
+            padding: 15px 25px;
+            border-radius: 10px;
+            font-size: 24px;
+            font-weight: bold;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+        }
+        
+        #score-display {
+            border-left: 4px solid #ffd700;
+        }
+        
+        #coins-display {
+            border-right: 4px solid #ffd700;
+        }
+        
+        #start-screen, #game-over-screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.8);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 200;
+            color: white;
+        }
+        
+        #game-over-screen {
+            display: none;
+        }
+        
+        h1 {
+            font-size: 64px;
+            margin-bottom: 20px;
+            text-shadow: 3px 3px 6px rgba(0,0,0,0.5);
+            background: linear-gradient(45deg, #ffd700, #ff6b6b);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+        
+        .btn {
+            background: linear-gradient(45deg, #667eea, #764ba2);
+            color: white;
+            border: none;
+            padding: 20px 60px;
+            font-size: 28px;
+            border-radius: 50px;
+            cursor: pointer;
+            margin: 10px;
+            transition: transform 0.3s, box-shadow 0.3s;
+            font-weight: bold;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            pointer-events: auto;
+        }
+        
+        .btn:hover {
+            transform: scale(1.1);
+            box-shadow: 0 10px 30px rgba(102, 126, 234, 0.5);
+        }
+        
+        .instructions {
+            margin-top: 30px;
+            text-align: center;
+            line-height: 2;
+            font-size: 18px;
+            opacity: 0.9;
+        }
+        
+        .key {
+            background: rgba(255, 255, 255, 0.2);
+            padding: 5px 15px;
+            border-radius: 5px;
+            font-weight: bold;
+        }
+        
+        #final-score {
+            font-size: 48px;
+            margin: 20px 0;
+            color: #ffd700;
+        }
+    </style>
+</head>
+<body>
+    <div id="game-container">
+        <div id="ui-overlay">
+            <div id="score-display" class="stat-box">Score: 0</div>
+            <div id="coins-display" class="stat-box">Coins: 0</div>
+        </div>
+        
+        <div id="start-screen">
+            <h1>🏃 Subway Runner 3D 🏃</h1>
+            <button class="btn" onclick="startGame()">Start Game</button>
+            <div class="instructions">
+                <p><span class="key">←</span> <span class="key">→</span> or <span class="key">A</span> <span class="key">D</span> - Move Left/Right</p>
+                <p><span class="key">↑</span> or <span class="key">W</span> or <span class="key">Space</span> - Jump</p>
+                <p><span class="key">↓</span> or <span class="key">S</span> - Roll/Duck</p>
+                <p>Collect coins and avoid obstacles!</p>
+            </div>
+        </div>
+        
+        <div id="game-over-screen">
+            <h1>Game Over!</h1>
+            <div id="final-score">Score: 0</div>
+            <button class="btn" onclick="restartGame()">Play Again</button>
+        </div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script>
+        // Game variables
+        let scene, camera, renderer;
+        let player, ground;
+        let obstacles = [];
+        let coins = [];
+        let particles = [];
+        let score = 0;
+        let coinCount = 0;
+        let gameSpeed = 0.5;
+        let isGameRunning = false;
+        let isGameOver = false;
+        
+        // Player movement
+        let currentLane = 1; // 0: left, 1: middle, 2: right
+        const laneWidth = 3;
+        let targetX = 0;
+        let velocityY = 0;
+        let isJumping = false;
+        let isRolling = false;
+        const gravity = -0.03;
+        const jumpForce = 0.6;
+        const groundLevel = 0.5;
+        
+        // Initialize the game
+        function init() {
+            // Scene
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x87ceeb);
+            scene.fog = new THREE.Fog(0x87ceeb, 50, 150);
+            
+            // Camera
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(0, 5, 10);
+            camera.lookAt(0, 0, -5);
+            
+            // Renderer
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.shadowMap.enabled = true;
+            document.getElementById('game-container').appendChild(renderer.domElement);
+            
+            // Lights
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+            scene.add(ambientLight);
+            
+            const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
+            directionalLight.position.set(10, 20, 10);
+            directionalLight.castShadow = true;
+            directionalLight.shadow.mapSize.width = 2048;
+            directionalLight.shadow.mapSize.height = 2048;
+            scene.add(directionalLight);
+            
+            // Create ground
+            createGround();
+            
+            // Create player
+            createPlayer();
+            
+            // Event listeners
+            window.addEventListener('resize', onWindowResize);
+            document.addEventListener('keydown', handleKeyDown);
+            
+            // Start animation loop
+            animate();
+        }
+        
+        function createGround() {
+            const groundGeometry = new THREE.PlaneGeometry(100, 1000);
+            const groundMaterial = new THREE.MeshStandardMaterial({ 
+                color: 0x333333,
+                roughness: 0.8
+            });
+            ground = new THREE.Mesh(groundGeometry, groundMaterial);
+            ground.rotation.x = -Math.PI / 2;
+            ground.position.z = -400;
+            ground.receiveShadow = true;
+            scene.add(ground);
+            
+            // Add lane markers
+            for (let i = 0; i < 3; i++) {
+                const x = (i - 1) * laneWidth;
+                const lineGeometry = new THREE.PlaneGeometry(0.2, 1000);
+                const lineMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff });
+                const line = new THREE.Mesh(lineGeometry, lineMaterial);
+                line.rotation.x = -Math.PI / 2;
+                line.position.set(x, 0.01, -400);
+                scene.add(line);
+            }
+        }
+        
+        function createPlayer() {
+            const playerGeometry = new THREE.BoxGeometry(1, 1.5, 1);
+            const playerMaterial = new THREE.MeshStandardMaterial({ 
+                color: 0xff6b6b,
+                roughness: 0.5
+            });
+            player = new THREE.Mesh(playerGeometry, playerMaterial);
+            player.position.set(0, groundLevel, 0);
+            player.castShadow = true;
+            scene.add(player);
+            
+            // Add eyes to make it look like a character
+            const eyeGeometry = new THREE.BoxGeometry(0.2, 0.15, 0.1);
+            const eyeMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff });
+            
+            const leftEye = new THREE.Mesh(eyeGeometry, eyeMaterial);
+            leftEye.position.set(-0.2, 0.5, 0.45);
+            player.add(leftEye);
+            
+            const rightEye = new THREE.Mesh(eyeGeometry, eyeMaterial);
+            rightEye.position.set(0.2, 0.5, 0.45);
+            player.add(rightEye);
+            
+            // Add pupils
+            const pupilGeometry = new THREE.BoxGeometry(0.08, 0.08, 0.05);
+            const pupilMaterial = new THREE.MeshBasicMaterial({ color: 0x000000 });
+            
+            const leftPupil = new THREE.Mesh(pupilGeometry, pupilMaterial);
+            leftPupil.position.set(-0.2, 0.5, 0.5);
+            player.add(leftPupil);
+            
+            const rightPupil = new THREE.Mesh(pupilGeometry, pupilMaterial);
+            rightPupil.position.set(0.2, 0.5, 0.5);
+            player.add(rightPupil);
+        }
+        
+        function createObstacle(zPosition) {
+            const lane = Math.floor(Math.random() * 3);
+            const xPosition = (lane - 1) * laneWidth;
+            
+            const type = Math.random();
+            let obstacle;
+            
+            if (type < 0.4) {
+                // Low barrier (jumpable)
+                const geometry = new THREE.BoxGeometry(2, 1, 0.5);
+                const material = new THREE.MeshStandardMaterial({ color: 0xff4444 });
+                obstacle = new THREE.Mesh(geometry, material);
+                obstacle.position.set(xPosition, 0.5, zPosition);
+                obstacle.userData = { type: 'barrier', height: 1 };
+            } else if (type < 0.7) {
+                // High barrier (roll under)
+                const geometry = new THREE.BoxGeometry(2, 0.8, 0.5);
+                const material = new THREE.MeshStandardMaterial({ color: 0xff8800 });
+                obstacle = new THREE.Mesh(geometry, material);
+                obstacle.position.set(xPosition, 2, zPosition);
+                obstacle.userData = { type: 'high_barrier', height: 0.8 };
+                
+                // Add supports
+                const supportGeo = new THREE.BoxGeometry(0.3, 2, 0.3);
+                const supportMat = new THREE.MeshStandardMaterial({ color: 0x666666 });
+                
+                const leftSupport = new THREE.Mesh(supportGeo, supportMat);
+                leftSupport.position.set(-0.85, -1, 0);
+                obstacle.add(leftSupport);
+                
+                const rightSupport = new THREE.Mesh(supportGeo, supportMat);
+                rightSupport.position.set(0.85, -1, 0);
+                obstacle.add(rightSupport);
+            } else {
+                // Train (full block)
+                const geometry = new THREE.BoxGeometry(2.5, 3, 6);
+                const material = new THREE.MeshStandardMaterial({ color: 0x4444ff });
+                obstacle = new THREE.Mesh(geometry, material);
+                obstacle.position.set(xPosition, 1.5, zPosition);
+                obstacle.userData = { type: 'train', height: 3 };
+                
+                // Add windows
+                const windowGeo = new THREE.BoxGeometry(0.5, 0.5, 0.1);
+                const windowMat = new THREE.MeshBasicMaterial({ color: 0xffff00 });
+                
+                for (let i = 0; i < 3; i++) {
+                    const win = new THREE.Mesh(windowGeo, windowMat);
+                    win.position.set(-0.6 + i * 0.6, 1, 3);
+                    obstacle.add(win);
+                }
+            }
+            
+            obstacle.castShadow = true;
+            obstacle.receiveShadow = true;
+            scene.add(obstacle);
+            obstacles.push(obstacle);
+        }
+        
+        function createCoin(zPosition) {
+            const lane = Math.floor(Math.random() * 3);
+            const xPosition = (lane - 1) * laneWidth;
+            
+            const geometry = new THREE.CylinderGeometry(0.4, 0.4, 0.1, 16);
+            const material = new THREE.MeshStandardMaterial({ 
+                color: 0xffd700,
+                metalness: 0.8,
+                roughness: 0.2
+            });
+            const coin = new THREE.Mesh(geometry, material);
+            coin.rotation.z = Math.PI / 2;
+            coin.position.set(xPosition, 1, zPosition);
+            coin.castShadow = true;
+            scene.add(coin);
+            coins.push(coin);
+        }
+        
+        function createParticle(x, y, z, color) {
+            const geometry = new THREE.BoxGeometry(0.2, 0.2, 0.2);
+            const material = new THREE.MeshBasicMaterial({ color: color });
+            const particle = new THREE.Mesh(geometry, material);
+            particle.position.set(x, y, z);
+            particle.userData = {
+                velocity: new THREE.Vector3(
+                    (Math.random() - 0.5) * 0.3,
+                    (Math.random() - 0.5) * 0.3,
+                    (Math.random() - 0.5) * 0.3
+                ),
+                life: 1.0
+            };
+            scene.add(particle);
+            particles.push(particle);
+        }
+        
+        function handleKeyDown(event) {
+            if (!isGameRunning || isGameOver) return;
+            
+            switch(event.key) {
+                case 'ArrowLeft':
+                case 'a':
+                case 'A':
+                    if (currentLane > 0) {
+                        currentLane--;
+                        targetX = (currentLane - 1) * laneWidth;
+                    }
+                    break;
+                    
+                case 'ArrowRight':
+                case 'd':
+                case 'D':
+                    if (currentLane < 2) {
+                        currentLane++;
+                        targetX = (currentLane - 1) * laneWidth;
+                    }
+                    break;
+                    
+                case 'ArrowUp':
+                case 'w':
+                case 'W':
+                case ' ':
+                    if (!isJumping && !isRolling) {
+                        velocityY = jumpForce;
+                        isJumping = true;
+                    }
+                    break;
+                    
+                case 'ArrowDown':
+                case 's':
+                case 'S':
+                    if (!isJumping && !isRolling) {
+                        isRolling = true;
+                        player.scale.y = 0.5;
+                        setTimeout(() => {
+                            isRolling = false;
+                            player.scale.y = 1;
+                        }, 800);
+                    }
+                    break;
+            }
+        }
+        
+        function updatePlayer() {
+            // Smooth lane transition
+            player.position.x += (targetX - player.position.x) * 0.15;
+            
+            // Apply gravity
+            if (isJumping) {
+                player.position.y += velocityY;
+                velocityY += gravity;
+                
+                if (player.position.y <= groundLevel) {
+                    player.position.y = groundLevel;
+                    isJumping = false;
+                    velocityY = 0;
+                }
+            }
+            
+            // Rotate player slightly when moving
+            player.rotation.z = (player.position.x - targetX) * -0.1;
+            player.rotation.x = isJumping ? -0.2 : 0;
+        }
+        
+        function updateObstacles() {
+            // Spawn new obstacles
+            if (Math.random() < 0.03) {
+                createObstacle(-100);
+            }
+            
+            // Move and remove obstacles
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+                const obstacle = obstacles[i];
+                obstacle.position.z += gameSpeed;
+                
+                // Collision detection
+                if (checkCollision(player, obstacle)) {
+                    gameOver();
+                    return;
+                }
+                
+                // Remove if out of view
+                if (obstacle.position.z > 15) {
+                    scene.remove(obstacle);
+                    obstacles.splice(i, 1);
+                    score += 10;
+                    updateUI();
+                }
+            }
+        }
+        
+        function updateCoins() {
+            // Spawn new coins
+            if (Math.random() < 0.05) {
+                createCoin(-100);
+            }
+            
+            // Move and check coin collection
+            for (let i = coins.length - 1; i >= 0; i--) {
+                const coin = coins[i];
+                coin.position.z += gameSpeed;
+                coin.rotation.y += 0.1;
+                
+                // Check if player collects coin
+                const distance = player.position.distanceTo(coin.position);
+                if (distance < 1.5) {
+                    // Create particles
+                    for (let j = 0; j < 5; j++) {
+                        createParticle(coin.position.x, coin.position.y, coin.position.z, 0xffd700);
+                    }
+                    
+                    scene.remove(coin);
+                    coins.splice(i, 1);
+                    coinCount++;
+                    score += 50;
+                    updateUI();
+                }
+                
+                // Remove if out of view
+                if (coin.position.z > 15) {
+                    scene.remove(coin);
+                    coins.splice(i, 1);
+                }
+            }
+        }
+        
+        function updateParticles() {
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const particle = particles[i];
+                particle.position.add(particle.userData.velocity);
+                particle.userData.life -= 0.03;
+                particle.scale.multiplyScalar(0.95);
+                
+                if (particle.userData.life <= 0) {
+                    scene.remove(particle);
+                    particles.splice(i, 1);
+                }
+            }
+        }
+        
+        function checkCollision(player, obstacle) {
+            const playerBox = new THREE.Box3().setFromObject(player);
+            const obstacleBox = new THREE.Box3().setFromObject(obstacle);
+            
+            // Shrink player box slightly for more forgiving collision
+            playerBox.expandByScalar(-0.2);
+            
+            return playerBox.intersectsBox(obstacleBox);
+        }
+        
+        function updateUI() {
+            document.getElementById('score-display').textContent = `Score: ${score}`;
+            document.getElementById('coins-display').textContent = `Coins: ${coinCount}`;
+        }
+        
+        function gameOver() {
+            isGameRunning = false;
+            isGameOver = true;
+            
+            document.getElementById('final-score').textContent = `Score: ${score} | Coins: ${coinCount}`;
+            document.getElementById('game-over-screen').style.display = 'flex';
+        }
+        
+        function startGame() {
+            document.getElementById('start-screen').style.display = 'none';
+            resetGame();
+            isGameRunning = true;
+        }
+        
+        function restartGame() {
+            document.getElementById('game-over-screen').style.display = 'none';
+            resetGame();
+            isGameRunning = true;
+        }
+        
+        function resetGame() {
+            // Clear obstacles and coins
+            obstacles.forEach(obs => scene.remove(obs));
+            coins.forEach(coin => scene.remove(coin));
+            obstacles = [];
+            coins = [];
+            
+            // Reset player
+            currentLane = 1;
+            targetX = 0;
+            player.position.set(0, groundLevel, 0);
+            player.scale.y = 1;
+            isJumping = false;
+            isRolling = false;
+            velocityY = 0;
+            
+            // Reset score
+            score = 0;
+            coinCount = 0;
+            gameSpeed = 0.5;
+            isGameOver = false;
+            
+            updateUI();
+        }
+        
+        function animate() {
+            requestAnimationFrame(animate);
+            
+            if (isGameRunning && !isGameOver) {
+                updatePlayer();
+                updateObstacles();
+                updateCoins();
+                updateParticles();
+                
+                // Increase speed gradually
+                gameSpeed += 0.0001;
+            }
+            
+            renderer.render(scene, camera);
+        }
+        
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+        
+        // Initialize the game
+        init();
+    </script>
+</body>
+</html>
